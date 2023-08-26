@@ -3,7 +3,7 @@
 # Contributor: Andrea Scarpino <andrea@archlinux.org>
 
 pkgname=konsole
-pkgver=23.07.80
+pkgver=23.08.0
 pkgrel=1
 arch=(x86_64)
 url='https://apps.kde.org/konsole/'
@@ -13,8 +13,8 @@ groups=(kde-applications kde-utilities)
 depends=(knotifyconfig kpty kparts knewstuff)
 makedepends=(extra-cmake-modules kdoctools)
 optdepends=('keditbookmarks: to manage bookmarks')
-source=(https://download.kde.org/unstable/release-service/$pkgver/src/$pkgname-$pkgver.tar.xz{,.sig})
-sha256sums=('9bdb69474acca0f5f683a56da0888889ad3d1ff1fdfdb01221e7d834f2de8db0'
+source=(https://download.kde.org/stable/release-service/$pkgver/src/$pkgname-$pkgver.tar.xz{,.sig})
+sha256sums=('31d26bd9454dcb93eb81222e83e91f1027164d578e9379bf81515d59f473fa9c'
             'SKIP')
 validpgpkeys=(CA262C6C83DE4D2FB28A332A3A6A4DB839EAA6D7  # Albert Astals Cid <aacid@kde.org>
               F23275E4BF10AFC1DF6914A6DBD2CE893E2D1C87  # Christoph Feck <cfeck@kde.org>
