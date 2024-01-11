@@ -3,48 +3,18 @@
 # Contributor: Andrea Scarpino <andrea@archlinux.org>
 
 pkgname=konsole
-pkgver=24.01.90
-pkgrel=1
+pkgver=23.08.4
+pkgrel=2
 arch=(x86_64)
 url='https://apps.kde.org/konsole/'
 pkgdesc='KDE terminal emulator'
 license=(GPL LGPL FDL)
-groups=(kde-applications
-        kde-utilities)
-depends=(glibc
-         gcc-libs
-         icu
-         kbookmarks
-         kcolorscheme
-         kconfig
-         kconfigwidgets
-         kcoreaddons
-         kcrash
-         kdbusaddons
-         kglobalaccel
-         kguiaddons
-         ki18n
-         kiconthemes
-         kio
-         knewstuff
-         knotifications
-         knotifyconfig
-         kparts
-         kpty
-         kservice
-         ktextwidgets
-         kwidgetsaddons
-         kwindowsystem
-         kxmlgui
-         qt6-5compat
-         qt6-base
-         qt6-multimedia
-         sh)
-makedepends=(extra-cmake-modules
-             kdoctools)
+groups=(kde-applications kde-utilities)
+depends=(knotifyconfig5 kpty5 kparts5 knewstuff5)
+makedepends=(extra-cmake-modules kdoctools5)
 optdepends=('keditbookmarks: to manage bookmarks')
-source=(https://download.kde.org/unstable/release-service/$pkgver/src/$pkgname-$pkgver.tar.xz{,.sig})
-sha256sums=('300b9c41bddb267d7a0cc260102c5bb0449a912699eea2a88cacbf8f4eccb231'
+source=(https://download.kde.org/stable/release-service/$pkgver/src/$pkgname-$pkgver.tar.xz{,.sig})
+sha256sums=('6c0b5bd0c749615b970adff16be226765ff9200988feaf099cc5ffda51278fb7'
             'SKIP')
 validpgpkeys=(CA262C6C83DE4D2FB28A332A3A6A4DB839EAA6D7  # Albert Astals Cid <aacid@kde.org>
               F23275E4BF10AFC1DF6914A6DBD2CE893E2D1C87  # Christoph Feck <cfeck@kde.org>
