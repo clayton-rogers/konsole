@@ -8,7 +8,7 @@ pkgrel=1
 arch=(x86_64)
 url='https://apps.kde.org/konsole/'
 pkgdesc='KDE terminal emulator'
-license=(GPL LGPL FDL)
+license=(GPL-2.0-or-later LGPL-2.0-or-later)
 groups=(kde-applications
         kde-utilities)
 depends=(glibc
