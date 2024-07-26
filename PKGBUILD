@@ -3,12 +3,13 @@
 # Contributor: Andrea Scarpino <andrea@archlinux.org>
 
 pkgname=konsole
-pkgver=24.05.0
+pkgver=24.07.80
 pkgrel=1
 arch=(x86_64)
 url='https://apps.kde.org/konsole/'
 pkgdesc='KDE terminal emulator'
-license=(GPL-2.0-or-later LGPL-2.0-or-later)
+license=(GPL-2.0-or-later
+         LGPL-2.0-or-later)
 groups=(kde-applications
         kde-utilities)
 depends=(glibc
@@ -43,8 +44,8 @@ depends=(glibc
 makedepends=(extra-cmake-modules
              kdoctools)
 optdepends=('keditbookmarks: to manage bookmarks')
-source=(https://download.kde.org/stable/release-service/$pkgver/src/$pkgname-$pkgver.tar.xz{,.sig})
-sha256sums=('53efd25c1d574448db57f446f423328c7f2f08889f67defc1ed5c783c9ef47f4'
+source=(https://download.kde.org/unstable/release-service/$pkgver/src/$pkgname-$pkgver.tar.xz{,.sig})
+sha256sums=('8533394e4b46b05cbfb82fda95adb3d7fdceb86513141fb1fb52af3a51a7f53e'
             'SKIP')
 validpgpkeys=(CA262C6C83DE4D2FB28A332A3A6A4DB839EAA6D7  # Albert Astals Cid <aacid@kde.org>
               F23275E4BF10AFC1DF6914A6DBD2CE893E2D1C87  # Christoph Feck <cfeck@kde.org>
