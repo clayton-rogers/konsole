@@ -3,7 +3,7 @@
 # Contributor: Andrea Scarpino <andrea@archlinux.org>
 
 pkgname=konsole
-pkgver=24.07.80
+pkgver=24.07.90
 pkgrel=1
 arch=(x86_64)
 url='https://apps.kde.org/konsole/'
@@ -45,7 +45,7 @@ makedepends=(extra-cmake-modules
              kdoctools)
 optdepends=('keditbookmarks: to manage bookmarks')
 source=(https://download.kde.org/unstable/release-service/$pkgver/src/$pkgname-$pkgver.tar.xz{,.sig})
-sha256sums=('8533394e4b46b05cbfb82fda95adb3d7fdceb86513141fb1fb52af3a51a7f53e'
+sha256sums=('211ce7ab1210bb0726b9fa19cd822caa3ab9a83dfb203124ba237ef0d57b9e75'
             'SKIP')
 validpgpkeys=(CA262C6C83DE4D2FB28A332A3A6A4DB839EAA6D7  # Albert Astals Cid <aacid@kde.org>
               F23275E4BF10AFC1DF6914A6DBD2CE893E2D1C87  # Christoph Feck <cfeck@kde.org>
