@@ -1,6 +1,6 @@
 pkgbase = konsole
 	pkgdesc = KDE terminal emulator
-	pkgver = 25.03.90
+	pkgver = 25.07.80
 	pkgrel = 1
 	url = https://apps.kde.org/konsole/
 	arch = x86_64
@@ -39,12 +39,12 @@ pkgbase = konsole
 	depends = qt6-multimedia
 	depends = sh
 	optdepends = keditbookmarks: to manage bookmarks
-	source = https://download.kde.org/unstable/release-service/25.03.90/src/konsole-25.03.90.tar.xz
-	source = https://download.kde.org/unstable/release-service/25.03.90/src/konsole-25.03.90.tar.xz.sig
+	source = https://download.kde.org/unstable/release-service/25.07.80/src/konsole-25.07.80.tar.xz
+	source = https://download.kde.org/unstable/release-service/25.07.80/src/konsole-25.07.80.tar.xz.sig
 	validpgpkeys = CA262C6C83DE4D2FB28A332A3A6A4DB839EAA6D7
 	validpgpkeys = F23275E4BF10AFC1DF6914A6DBD2CE893E2D1C87
 	validpgpkeys = D81C0CB38EB725EF6691C385BB463350D6EF31EF
-	sha256sums = ba4eb99e955d598c944aff22177a8ff903bf36e8f9805860f8b51ec894a9e549
+	sha256sums = 6e6a35815ae8707e61541b5c74b5cf80695f828d22d2a72bc82a14cb6cfc6726
 	sha256sums = SKIP
 
 pkgname = konsole
