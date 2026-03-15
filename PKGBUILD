@@ -3,7 +3,7 @@
 # Contributor: Andrea Scarpino <andrea@archlinux.org>
 
 pkgname=konsole
-pkgver=25.11.90
+pkgver=26.03.80
 pkgrel=1
 arch=(x86_64)
 url='https://apps.kde.org/konsole/'
@@ -37,6 +37,7 @@ depends=(glibc
          kwidgetsaddons
          kwindowsystem
          kxmlgui
+         libxkbcommon
          qt6-base
          qt6-multimedia
          sh)
@@ -44,7 +45,7 @@ makedepends=(extra-cmake-modules
              kdoctools)
 optdepends=('keditbookmarks: to manage bookmarks')
 source=(https://download.kde.org/unstable/release-service/$pkgver/src/$pkgname-$pkgver.tar.xz{,.sig})
-sha256sums=('ab4a42c362c48a2605c88cc9ab5c2883fe71d84511a3dc5c02e231404cf06a9e'
+sha256sums=('0fd04c1c412889e8d75a7ba6afc7c04e30e4eb333d158faf068957f9149abd07'
             'SKIP')
 validpgpkeys=(CA262C6C83DE4D2FB28A332A3A6A4DB839EAA6D7  # Albert Astals Cid <aacid@kde.org>
               F23275E4BF10AFC1DF6914A6DBD2CE893E2D1C87  # Christoph Feck <cfeck@kde.org>
