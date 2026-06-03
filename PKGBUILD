@@ -13,7 +13,6 @@ license=(GPL-2.0-or-later
 groups=(kde-applications
         kde-utilities)
 depends=(glibc
-         gcc-libs
          icu
          kbookmarks
          kcolorscheme
@@ -37,6 +36,7 @@ depends=(glibc
          kwidgetsaddons
          kwindowsystem
          kxmlgui
+         libstdc++
          libxkbcommon
          qt6-base
          qt6-multimedia
