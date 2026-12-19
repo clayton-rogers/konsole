@@ -4,7 +4,7 @@
 
 pkgname=konsole
 pkgver=26.12.0
-pkgrel=1
+pkgrel=1.2
 arch=(x86_64)
 url='https://apps.kde.org/konsole/'
 pkgdesc='KDE terminal emulator'
@@ -45,12 +45,23 @@ depends=(glibc
 makedepends=(extra-cmake-modules
              kdoctools)
 optdepends=('keditbookmarks: to manage bookmarks')
-source=(https://download.kde.org/stable/release-service/$pkgver/src/$pkgname-$pkgver.tar.xz{,.sig})
+source=(https://download.kde.org/stable/release-service/$pkgver/src/$pkgname-$pkgver.tar.xz{,.sig}
+    0001-Fix-tab-transfers-between-windows-on-Wayland.patch
+    0002-Test-tab-transfers-and-detachment-through-Qt-drag-ev.patch
+)
 sha256sums=('91713d56582b28da2545a12498791a40e53ffa1387945e2f23ace7b99ec3e3aa'
-            'SKIP')
+            'SKIP'
+            '3c9d48c30d88c164c005948324963f8cb2a51df3a5a6c36fd179ffd2f8a3380c'
+            '475ba6ce2f9d56fbeb645b34a37c401169b6e82b14c9d8c70c25249e72203c2a')
 validpgpkeys=(CA262C6C83DE4D2FB28A332A3A6A4DB839EAA6D7  # Albert Astals Cid <aacid@kde.org>
               F23275E4BF10AFC1DF6914A6DBD2CE893E2D1C87  # Christoph Feck <cfeck@kde.org>
               D81C0CB38EB725EF6691C385BB463350D6EF31EF) # Heiko Becker <heiko.becker@kde.org>
+prepare() {
+    cd "$pkgname-$pkgver"
+    # Apply upstream PR #1338 which fixes dragging tabs in Wayland.
+    patch -Np1 -i "$srcdir/0001-Fix-tab-transfers-between-windows-on-Wayland.patch"
+    patch -Np1 -i "$srcdir/0002-Test-tab-transfers-and-detachment-through-Qt-drag-ev.patch"
+}
 
 build() {
   cmake -B build -S $pkgname-$pkgver \

@@ -1,0 +1,323 @@
+From abbda2251de2e542a821ef52d9a688c55960d976 Mon Sep 17 00:00:00 2001
+From: David Weber <weber.aulendorf@gmail.com>
+Date: Sun, 4 Oct 2026 08:31:51 +0200
+Subject: [PATCH 1/2] Fix tab transfers between windows on Wayland
+
+Tab transfers use topLevelAt() to find the destination window. Wayland
+does not expose global window positions, making this lookup unreliable
+even when both windows belong to the same Konsole process.
+
+Use QDrag and accept whole-tab drops in TabbedViewContainer, over either
+the tab bar or terminal area. Transfer to the accepting container after
+exec() returns, since moving the last tab can destroy the source window.
+Keep ordinary tab reordering within QTabBar.
+
+When no Konsole drop target remains, detach unless this is the only tab,
+regardless of whether the outside destination accepted the drag.
+QDrag::exec() returns IgnoreAction for both an unaccepted drop and
+cancellation (including Escape), without exposing the reason. Cancellation
+with no Konsole target can therefore detach before the mouse button is
+released.
+
+Transfers remain limited to windows in the same process. The Detach Tab
+menu action is unchanged.
+
+Bug: 436914
+Fixed in: 27.04.0
+---
+ src/widgets/DetachableTabBar.cpp | 92 +++++++++++++++++---------------
+ src/widgets/DetachableTabBar.h   | 16 ++----
+ src/widgets/ViewContainer.cpp    | 38 +++++++++++--
+ src/widgets/ViewContainer.h      |  4 +-
+ 4 files changed, 91 insertions(+), 59 deletions(-)
+
+diff --git a/src/widgets/DetachableTabBar.cpp b/src/widgets/DetachableTabBar.cpp
+index b51f2c98b..430eea7b0 100644
+--- a/src/widgets/DetachableTabBar.cpp
++++ b/src/widgets/DetachableTabBar.cpp
+@@ -9,6 +9,7 @@
+ #include "widgets/ViewContainer.h"
+ 
+ #include <QApplication>
++#include <QDrag>
+ #include <QMimeData>
+ #include <QMouseEvent>
+ 
+@@ -21,8 +22,6 @@ namespace Konsole
+ {
+ DetachableTabBar::DetachableTabBar(QWidget *parent)
+     : QTabBar(parent)
+-    , dragType(DragType::NONE)
+-    , _originalCursor(cursor())
+     , tabId(-1)
+     , _activityColor(QColor::Invalid)
+ {
+@@ -80,34 +79,55 @@ void DetachableTabBar::setDetachableTabData(int idx, const DetachableTabData &da
+ void DetachableTabBar::mousePressEvent(QMouseEvent *event)
+ {
+     QTabBar::mousePressEvent(event);
+-    _containers = window()->findChildren<Konsole::TabbedViewContainer *>();
++    _draggedTab = nullptr;
++    if (event->button() == Qt::LeftButton) {
++        auto *container = qobject_cast<TabbedViewContainer *>(parentWidget());
++        const int index = tabAt(event->pos());
++        if (container && index >= 0) {
++            _draggedTab = container->widget(index);
++        }
++    }
+ }
+ 
+ void DetachableTabBar::mouseMoveEvent(QMouseEvent *event)
+ {
+     QTabBar::mouseMoveEvent(event);
+-    auto widgetAtPos = qApp->topLevelAt(event->globalPosition().toPoint());
+-    if (widgetAtPos != nullptr) {
+-        if (window() == widgetAtPos->window()) {
+-            if (dragType != DragType::NONE) {
+-                dragType = DragType::NONE;
+-                setCursor(_originalCursor);
+-            }
+-        } else {
+-            if (dragType != DragType::WINDOW) {
+-                dragType = DragType::WINDOW;
+-                setCursor(QCursor(Qt::DragMoveCursor));
+-            }
+-        }
+-    } else if (!contentsRect().adjusted(-30, -30, 30, 30).contains(event->pos())) {
+-        // Don't let it detach the last tab.
+-        if (count() == 1) {
+-            return;
+-        }
+-        if (dragType != DragType::OUTSIDE) {
+-            dragType = DragType::OUTSIDE;
+-            setCursor(QCursor(Qt::DragCopyCursor));
+-        }
++    if (_dragInProgress || !_draggedTab || !(event->buttons() & Qt::LeftButton) || contentsRect().adjusted(-30, -30, 30, 30).contains(event->pos())) {
++        return;
++    }
++
++    // Finish QTabBar's in-bar reordering before handing the drag to Qt.
++    // Let drop events identify the target: Wayland has no global window positions.
++    QMouseEvent release(QEvent::MouseButtonRelease, event->position(), event->globalPosition(), Qt::LeftButton, Qt::NoButton, event->modifiers());
++    QTabBar::mouseReleaseEvent(&release);
++    auto *drag = new QDrag(this);
++    auto *mimeData = new QMimeData;
++    mimeData->setData(QStringLiteral("konsole/tab"), QByteArray());
++    drag->setMimeData(mimeData);
++    _dragInProgress = true;
++    // exec() runs a nested event loop; the source window may be closed meanwhile.
++    QPointer<DetachableTabBar> guard(this);
++    const auto result = drag->exec(Qt::MoveAction);
++    if (!guard) {
++        return;
++    }
++    auto *target = qobject_cast<TabbedViewContainer *>(drag->target());
++    _dragInProgress = false;
++    auto *container = qobject_cast<TabbedViewContainer *>(parentWidget());
++    const int index = container ? container->indexOf(_draggedTab) : -1;
++    _draggedTab = nullptr;
++    if (index < 0) {
++        return;
++    }
++    if (result == Qt::MoveAction && target && target != container) {
++        // Moving the last tab may destroy this window, so transfer after exec().
++        Q_EMIT moveTabToContainer(index, target);
++    } else if (!target && count() > 1) {
++        // Preserve drag-to-detach whether an outside destination accepts or rejects.
++        // IgnoreAction covers unaccepted drops and cancellation, e.g. Escape
++        // handled by Qt or the compositor. Neither suppresses detachment here.
++        // Never detach the source container's only tab.
++        Q_EMIT detachTab(index);
+     }
+ }
+ 
+@@ -128,28 +148,12 @@ void DetachableTabBar::mouseReleaseEvent(QMouseEvent *event)
+             Q_EMIT closeTab(tabId);
+         }
+         break;
+-    case Qt::LeftButton:
+-        _containers = window()->findChildren<Konsole::TabbedViewContainer *>();
+-        break;
+     default:
+         break;
+     }
+ 
+-    setCursor(_originalCursor);
+-
+-    if (contentsRect().adjusted(-30, -30, 30, 30).contains(event->pos())) {
+-        return;
+-    }
+-
+-    auto widgetAtPos = qApp->topLevelAt(event->globalPosition().toPoint());
+-    if (widgetAtPos == nullptr) {
+-        if (count() != 1) {
+-            Q_EMIT detachTab(currentIndex());
+-        }
+-    } else if (window() != widgetAtPos->window()) {
+-        if (_containers.size() == 1 || count() > 1) {
+-            Q_EMIT moveTabToWindow(currentIndex(), widgetAtPos);
+-        }
++    if (!_dragInProgress && event->button() == Qt::LeftButton) {
++        _draggedTab = nullptr;
+     }
+ }
+ 
+@@ -164,6 +168,8 @@ void DetachableTabBar::dragEnterEvent(QDragEnterEvent *event)
+ {
+     const auto dragId = QStringLiteral("konsole/terminal_display");
+     if (!event->mimeData()->hasFormat(dragId)) {
++        // Ignore whole-tab drags here so Qt offers them to the parent container.
++        event->ignore();
+         return;
+     }
+     auto other_pid = event->mimeData()->data(dragId).toInt();
+diff --git a/src/widgets/DetachableTabBar.h b/src/widgets/DetachableTabBar.h
+index d1d3bc5c1..5a7c8adfb 100644
+--- a/src/widgets/DetachableTabBar.h
++++ b/src/widgets/DetachableTabBar.h
+@@ -7,7 +7,7 @@
+ #ifndef DETACHABLETABBAR_H
+ #define DETACHABLETABBAR_H
+ 
+-#include <QCursor>
++#include <QPointer>
+ #include <QTabBar>
+ 
+ #include <optional>
+@@ -28,12 +28,6 @@ class DetachableTabBar : public QTabBar
+ {
+     Q_OBJECT
+ public:
+-    enum class DragType : unsigned char {
+-        NONE,
+-        OUTSIDE,
+-        WINDOW,
+-    };
+-
+     explicit DetachableTabBar(QWidget *parent = nullptr);
+ 
+     void setColor(int idx, const QColor &color);
+@@ -44,7 +38,7 @@ public:
+ 
+ Q_SIGNALS:
+     void detachTab(int index);
+-    void moveTabToWindow(int tabIndex, QWidget *otherWindow);
++    void moveTabToContainer(int tabIndex, TabbedViewContainer *target);
+     void closeTab(int index);
+     void newTabRequest();
+ 
+@@ -60,9 +54,9 @@ protected:
+ private:
+     void setDetachableTabData(int idx, const DetachableTabData &data);
+ 
+-    DragType dragType;
+-    QCursor _originalCursor;
+-    QList<TabbedViewContainer *> _containers;
++    // In-bar reordering can change the index before the native drag starts.
++    QPointer<QWidget> _draggedTab;
++    bool _dragInProgress = false;
+     int tabId;
+     QColor _activityColor;
+ };
+diff --git a/src/widgets/ViewContainer.cpp b/src/widgets/ViewContainer.cpp
+index d9884ccba..e9d21124b 100644
+--- a/src/widgets/ViewContainer.cpp
++++ b/src/widgets/ViewContainer.cpp
+@@ -10,11 +10,13 @@
+ 
+ // Qt
+ #include <QBoxLayout>
++#include <QDragEnterEvent>
+ #include <QFile>
+ #include <QIcon>
+ #include <QKeyEvent>
+ #include <QLabel>
+ #include <QMenu>
++#include <QMimeData>
+ #include <QTabBar>
+ 
+ // KF
+@@ -80,7 +82,7 @@ TabbedViewContainer::TabbedViewContainer(ViewManager *connectedViewManager, QWid
+     setDocumentMode(true);
+     setMovable(true);
+     tabBar()->setChangeCurrentOnDrag(true);
+-    connect(tabBarWidget, &DetachableTabBar::moveTabToWindow, this, &TabbedViewContainer::moveTabToWindow);
++    connect(tabBarWidget, &DetachableTabBar::moveTabToContainer, this, &TabbedViewContainer::moveTabToContainer);
+     tabBar()->setContextMenuPolicy(Qt::CustomContextMenu);
+     _newTabButton->setIcon(QIcon::fromTheme(QStringLiteral("tab-new")));
+     _newTabButton->setAutoRaise(true);
+@@ -228,10 +230,39 @@ int TabbedViewContainer::currentTabViewCount()
+     return 1;
+ }
+ 
+-void TabbedViewContainer::moveTabToWindow(int index, QWidget *window)
++static bool acceptTabDrag(QDropEvent *event)
++{
++    // A live source() identifies an in-process drag; the MIME type alone cannot.
++    if (!event->mimeData()->hasFormat(QStringLiteral("konsole/tab")) || !qobject_cast<DetachableTabBar *>(event->source())) {
++        return false;
++    }
++    event->setDropAction(Qt::MoveAction);
++    event->accept();
++    return true;
++}
++
++void TabbedViewContainer::dragEnterEvent(QDragEnterEvent *event)
++{
++    if (!acceptTabDrag(event)) {
++        QTabWidget::dragEnterEvent(event);
++    }
++}
++
++void TabbedViewContainer::dropEvent(QDropEvent *event)
++{
++    // Accept here, but let the source transfer the tab after QDrag::exec() returns.
++    if (!acceptTabDrag(event)) {
++        QTabWidget::dropEvent(event);
++    }
++}
++
++void TabbedViewContainer::moveTabToContainer(int index, TabbedViewContainer *container)
+ {
+     auto splitter = viewSplitterAt(index);
+-    auto manager = window->findChild<ViewManager *>();
++    if (!container || container == this || !splitter) {
++        return;
++    }
++    auto manager = container->connectedViewManager();
+ 
+     QHash<TerminalDisplay *, Session *> sessionsMap = _connectedViewManager->forgetAll(splitter);
+ 
+@@ -239,7 +270,6 @@ void TabbedViewContainer::moveTabToWindow(int index, QWidget *window)
+     for (TerminalDisplay *terminal : displays) {
+         manager->attachView(terminal, sessionsMap[terminal]);
+     }
+-    auto container = manager->activeContainer();
+     container->addSplitter(splitter);
+ 
+     auto controller = splitter->activeTerminalDisplay()->sessionController();
+diff --git a/src/widgets/ViewContainer.h b/src/widgets/ViewContainer.h
+index db3c1ed43..ba0ccab15 100644
+--- a/src/widgets/ViewContainer.h
++++ b/src/widgets/ViewContainer.h
+@@ -130,7 +130,7 @@ public:
+     void tabDoubleClicked(int index);
+     void openTabContextMenu(const QPoint &point);
+     void setNavigationVisibility(ViewManager::NavigationVisibility navigationVisibility);
+-    void moveTabToWindow(int index, QWidget *window);
++    void moveTabToContainer(int index, TabbedViewContainer *container);
+ 
+     void toggleMaximizeCurrentTerminal();
+     void toggleZoomMaximizeCurrentTerminal();
+@@ -227,6 +227,8 @@ protected:
+     void closeTerminalTab(int idx);
+ 
+     void keyReleaseEvent(QKeyEvent *event) override;
++    void dragEnterEvent(QDragEnterEvent *event) override;
++    void dropEvent(QDropEvent *event) override;
+ private Q_SLOTS:
+     void viewDestroyed(QObject *view);
+     void konsoleConfigChanged();
+-- 
+2.56.1
+

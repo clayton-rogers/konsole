@@ -1,0 +1,236 @@
+From d27c50c7870e32c08eab91ebd1dd243505ccca46 Mon Sep 17 00:00:00 2001
+From: David Weber <weber.aulendorf@gmail.com>
+Date: Sun, 4 Oct 2026 08:31:51 +0200
+Subject: [PATCH 2/2] Test tab transfers and detachment through Qt drag events
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Exercise drops on tab bars and terminal areas, transfer of the last tab,
+and moving a transferred tab back to its original window. Check detach
+requests for accepted and unaccepted non-Konsole drops, including the
+restriction against detaching the only tab.
+
+Run the separate ViewManagerTabDragTest CTest entry with Qt’s minimal
+platform and 1:1 coordinate scaling. Leave the existing suite’s platform
+unchanged. Separate windows by their actual sizes, deliver presses to
+the tab bar, and use window-level moves and releases for Qt drag routing.
+
+A non-Konsole widget simulates the outside destination. Native compositor
+protocols, Escape handling and cross-process transfers are not covered.
+---
+ src/autotests/CMakeLists.txt      |   4 +
+ src/autotests/ViewManagerTest.cpp | 152 ++++++++++++++++++++++++++++++
+ src/autotests/ViewManagerTest.h   |   2 +
+ 3 files changed, 158 insertions(+)
+
+diff --git a/src/autotests/CMakeLists.txt b/src/autotests/CMakeLists.txt
+index df194800c..f3f1c5325 100644
+--- a/src/autotests/CMakeLists.txt
++++ b/src/autotests/CMakeLists.txt
+@@ -84,6 +84,10 @@ ecm_add_test(
+     ViewManagerTest.cpp
+     LINK_LIBRARIES konsoleapp konsoleprivate Qt::Test
+ )
++add_test(NAME ViewManagerTabDragTest COMMAND ViewManagerTest testTabDragBetweenWindows)
++# Minimal provides in-process drag routing without a display server.
++# Keep simulated window and drag coordinates at a 1:1 scale on every host.
++set_tests_properties(ViewManagerTabDragTest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=minimal;QT_ENABLE_HIGHDPI_SCALING=0;QT_SCALE_FACTOR=1")
+ 
+ ecm_add_test(
+     TerminalDisplayAccessibleTest.cpp
+diff --git a/src/autotests/ViewManagerTest.cpp b/src/autotests/ViewManagerTest.cpp
+index 40acf002e..dff5997a4 100644
+--- a/src/autotests/ViewManagerTest.cpp
++++ b/src/autotests/ViewManagerTest.cpp
+@@ -5,8 +5,15 @@
+ */
+ 
+ #include "ViewManagerTest.h"
++#include <QDrag>
++#include <QDragEnterEvent>
+ #include <QFile>
++#include <QMouseEvent>
++#include <QPointer>
++#include <QScopeGuard>
++#include <QTabBar>
+ #include <QTest>
++#include <QTimer>
+ 
+ #include "../KonsoleSettings.h"
+ #include "../MainWindow.h"
+@@ -25,6 +32,23 @@ using namespace Konsole;
+ 
+ namespace
+ {
++// Exercise drops onto a non-Konsole widget, not cross-process or compositor IPC.
++class OutsideDropTarget : public QWidget
++{
++public:
++    bool accept = true;
++
++protected:
++    void dragEnterEvent(QDragEnterEvent *event) override
++    {
++        accept ? event->acceptProposedAction() : event->ignore();
++    }
++    void dropEvent(QDropEvent *event) override
++    {
++        event->acceptProposedAction();
++    }
++};
++
+ class ProfilePropertyGuard
+ {
+ public:
+@@ -113,6 +137,134 @@ void ViewManagerTest::cleanup()
+     KonsoleSettings::setShowContainerStatusBar(true);
+ }
+ 
++void ViewManagerTest::testTabDragBetweenWindows_data()
++{
++    QTest::addColumn<bool>("singleTab");
++    // 0: tab bar, 1: terminal, 2: accepting non-Konsole widget, 3: rejecting widget.
++    QTest::addColumn<int>("dropArea");
++    QTest::newRow("tab_bar") << false << 0;
++    QTest::newRow("terminal_area") << false << 1;
++    QTest::newRow("last_tab") << true << 0;
++    QTest::newRow("last_tab_terminal_area") << true << 1;
++    QTest::newRow("outside") << false << 2;
++    QTest::newRow("last_tab_outside") << true << 2;
++    QTest::newRow("rejected_outside") << false << 3;
++}
++
++void ViewManagerTest::testTabDragBetweenWindows()
++{
++    // Exercise Qt's drag event routing, not a platform's native drag protocol.
++    // Offscreen has no drag support; Wayland requires a real pointer serial.
++    if (QGuiApplication::platformName() != QStringLiteral("minimal")) {
++        QSKIP("Run with QT_QPA_PLATFORM=minimal to simulate drag and drop");
++    }
++    QFETCH(bool, singleTab);
++    QFETCH(int, dropArea);
++    QPointer<MainWindow> source = new MainWindow;
++    QPointer<MainWindow> target = new MainWindow;
++    const auto cleanup = qScopeGuard([&] {
++        delete source.data();
++        delete target.data();
++    });
++    source->viewManager()->newSession(source->viewManager()->defaultProfile(), m_testDir->path());
++    if (!singleTab) {
++        source->viewManager()->newSession(source->viewManager()->defaultProfile(), m_testDir->path());
++    }
++    target->viewManager()->newSession(target->viewManager()->defaultProfile(), m_testDir->path());
++    auto *sourceContainer = source->viewManager()->activeContainer();
++    auto *targetContainer = target->viewManager()->activeContainer();
++    auto *sourceBar = sourceContainer->findChild<QTabBar *>(QString(), Qt::FindDirectChildrenOnly);
++    auto *targetBar = targetContainer->findChild<QTabBar *>(QString(), Qt::FindDirectChildrenOnly);
++    QVERIFY(sourceBar);
++    QVERIFY(targetBar);
++    QWidget *tab = sourceContainer->currentWidget();
++    source->move(0, 0);
++    target->move(500, 0);
++    for (auto *window : {source.data(), target.data()}) {
++        // Exercise windows wider than the original fixed 500px separation.
++        window->resize(1200, 400);
++        window->show();
++    }
++    // The test application is not named "konsole", so the containers hide their
++    // tab bars regardless of the configured visibility.
++    sourceBar->show();
++    targetBar->show();
++    QApplication::processEvents();
++
++    OutsideDropTarget outsideTarget;
++    QSignalSpy detachSpy(sourceBar, SIGNAL(detachTab(int)));
++    QWidget *destination = dropArea == 1 ? static_cast<QWidget *>(targetContainer) : targetBar;
++    if (dropArea >= 2) {
++        // Check the detach signal without removing the tab or creating a new window.
++        disconnect(sourceContainer, &TabbedViewContainer::detachTab, source->viewManager(), &ViewManager::detachTab);
++        target->hide();
++        outsideTarget.setAcceptDrops(true);
++        outsideTarget.accept = dropArea == 2;
++        outsideTarget.setGeometry(500, 0, 400, 400);
++        outsideTarget.show();
++        QApplication::processEvents();
++        destination = &outsideTarget;
++    }
++    const auto dragTab = [](QTabBar *from, QWidget *destination) {
++        // Transferring a tab updates visibility and queues layout changes. Restore
++        // the bars and settle the layout before calculating the next drag's positions.
++        from->show();
++        if (auto *bar = qobject_cast<QTabBar *>(destination)) {
++            bar->show();
++        }
++        QApplication::processEvents();
++        // Fonts and styles affect minimum window sizes. Keep the actual windows
++        // disjoint so Qt cannot route the return drop back to its source window.
++        destination->window()->move(from->window()->frameGeometry().right() + 100, 0);
++        const QPoint press = from->tabRect(from->currentIndex()).center();
++        // Deliver the press directly: minimal's window-level routing differs on Windows.
++        QTest::mousePress(from, Qt::LeftButton, Qt::NoModifier, press);
++        // mousePress() processes events; arm the drop only after it returns.
++        // Complete the drop from inside QDrag::exec()'s nested event loop.
++        QTimer::singleShot(10, from, [destination] {
++            auto *window = destination->window()->windowHandle();
++            const QPoint position = destination->mapTo(destination->window(), destination->rect().center());
++            QTest::mouseMove(window, position);
++            QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, position);
++        });
++        // Prevent a missing simulated drop from hanging the test.
++        QTimer timeout;
++        timeout.setSingleShot(true);
++        bool timedOut = false;
++        QObject::connect(&timeout, &QTimer::timeout, [&] {
++            timedOut = true;
++            QDrag::cancel();
++        });
++        timeout.start(2000);
++        const QPoint outside(press.x(), from->height() + 50);
++        QMouseEvent move(QEvent::MouseMove, outside, from->mapToGlobal(outside), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
++        QApplication::sendEvent(from, &move);
++        return !timedOut;
++    };
++    QVERIFY(dragTab(sourceBar, destination));
++    if (dropArea >= 2) {
++        QCOMPARE(detachSpy.count(), singleTab ? 0 : 1);
++        if (!detachSpy.isEmpty()) {
++            QCOMPARE(detachSpy.first().first().toInt(), sourceContainer->indexOf(tab));
++        }
++        QCOMPARE(sourceContainer->count(), singleTab ? 1 : 2);
++        QCOMPARE(targetContainer->count(), 1);
++        return;
++    }
++    QCOMPARE(targetContainer->count(), 2);
++    QCOMPARE(targetContainer->currentWidget(), tab);
++    if (source) {
++        QCOMPARE(sourceContainer->count(), singleTab ? 0 : 1);
++    }
++    if (!singleTab) {
++        // Check that the moved tab can also return to its original window.
++        QVERIFY(dragTab(targetBar, dropArea == 1 ? static_cast<QWidget *>(sourceContainer) : sourceBar));
++        QCOMPARE(sourceContainer->count(), 2);
++        QCOMPARE(sourceContainer->currentWidget(), tab);
++        QCOMPARE(targetContainer->count(), 1);
++    }
++}
++
+ void ViewManagerTest::testSaveLayout()
+ {
+     // Single tab:
+diff --git a/src/autotests/ViewManagerTest.h b/src/autotests/ViewManagerTest.h
+index c7eb9dcbe..91064845c 100644
+--- a/src/autotests/ViewManagerTest.h
++++ b/src/autotests/ViewManagerTest.h
+@@ -23,6 +23,8 @@ private Q_SLOTS:
+     void cleanup();
+     void testSaveLayout();
+     void testLoadLayout();
++    void testTabDragBetweenWindows_data();
++    void testTabDragBetweenWindows();
+     void testContainerContextSelection_data();
+     void testContainerContextSelection();
+     void testExplicitContainerOverridesAutomaticContext();
+-- 
+2.56.1
+
